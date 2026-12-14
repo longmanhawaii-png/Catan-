@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ONLINE CATAN</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>🏝️ ONLINE CATAN</h1>
+    <div style="display:flex; align-items:center; gap:10px;">
+      <span class="subtitle">オンライン開拓ボードゲーム</span>
+      <button type="button" id="muteBtn" class="muteBtn" title="効果音のON/OFF切り替え">🔊 音ON</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- ロビー画面 -->
+    <section id="lobby" class="panel">
+      <h2>ゲームロビー</h2>
+      <input id="playerName" type="text" placeholder="プレイヤー名" maxlength="16">
+      <div>
+        <button id="create">部屋を作る</button>
+      </div>
+      <div>
+        <input id="roomCodeInput" type="text" placeholder="部屋コード（5文字）" maxlength="5">
+        <button id="join">部屋に参加</button>
+      </div>
+      <p id="error"></p>
+    </section>
+
+    <!-- ゲーム画面 -->
+    <section id="game" class="gameLayout" hidden>
+      <!-- 左側：カタンの盤面 -->
+      <div id="boardPanel" class="panel boardColumn">
+        <div class="boardHeader">
+          <h2>🏝️ カタンの盤面</h2>
+          <div class="boardBadges">
+            <span id="bonusBadges" class="bonusBadges"></span>
+            <span class="roomBadge">
+              部屋：<b id="roomCode"></b>
+              <button type="button" id="copyInviteBtn" class="copyBtn" title="招待URLをクリップボードにコピー">📋 招待URLコピー</button>
+            </span>
+          </div>
+        </div>
+        <div id="board"></div>
+      </div>
+
+      <!-- 右側：プレイヤー情報 ＋ アクション＆資源 ＋ 出目統計＆ログ -->
+      <div class="sideColumn">
+        <!-- 1. プレイヤー情報 -->
+        <div class="panel compactPanel">
+          <div id="hostControls">
+            <label style="font-size:12px; font-weight:bold;">🏆 勝利点：
+              <select id="targetPointsSelect">
+                <option value="6">6点（超短期）</option>
+                <option value="8">8点（短期）</option>
+                <option value="10" selected>10点（標準）</option>
+                <option value="12">12点（長期）</option>
+                <option value="15">15点（超長期）</option>
+              </select>
+            </label>
+            <select id="difficulty">
+              <option value="easy">CPU：かんたん</option>
+              <option value="normal">CPU：ふつう</option>
+              <option value="smart" selected>CPU：つよい</option>
+            </select>
+            <button id="addCPU">🤖 CPU追加</button>
+            <button id="removeCPU">削除</button>
+            <button id="start">🎮 開始</button>
+          </div>
+          
+          <div class="turnHeader">
+            <h3 id="turn" class="turnTitle"></h3>
+            <button id="rematchBtn" type="button" hidden>🔄 もう1戦する</button>
+          </div>
+          <div id="players"></div>
+        </div>
+
+        <!-- 2. アクション＆資源・発展カード・貿易 -->
+        <div class="panel compactPanel">
+          <div class="actionTop">
+            <div id="dice"></div>
+            <div>
+              <button id="roll">🎲 サイコロ</button>
+              <button id="endTurn">⏭️ ターン終了</button>
+            </div>
+          </div>
+          <p id="gameMessage"></p>
+
+          <div id="resources"></div>
+
+          <!-- 発展カードエリア -->
+          <div id="devCardBox" class="devBox">
+            <div class="devHeader">
+              <div>
+                <strong>🃏 発展カード（山札：<span id="devDeckCount">0</span>枚）</strong>
+                <span class="knightHint">※⚔️騎士はサイコロ前も使用可</span>
+              </div>
+              <button id="buyDevBtn" type="button">🃏 カードを引く（羊1・麦1・鉱1）</button>
+            </div>
+            <div id="myDevCards" class="devCardList"></div>
+            <div id="devActionArea"></div>
+          </div>
+
+          <!-- 貿易ボックス -->
+          <div id="tradeBox" class="tradeBox">
+            <div class="tradeHeader">
+              <strong>🚢 貿易</strong>
+              <div class="tradeTabs">
+                <button type="button" id="tabBankTrade" class="tradeTab active">🏦 銀行・港と交換</button>
+                <button type="button" id="tabPlayerTrade" class="tradeTab">🤝 フレンドと交換</button>
+              </div>
+            </div>
+
+            <div id="bankTradePanel">
+              <div id="tradeRateInfo" class="tradeInfo"></div>
+              <div class="tradeControls">
+                <select id="tradeGive">
+                  <option value="wood">🌲 木材</option>
+                  <option value="brick">🧱 レンガ</option>
+                  <option value="wheat">🌾 小麦</option>
+                  <option value="sheep">🐑 羊毛</option>
+                  <option value="ore">⛏️ 鉱石</option>
+                </select>
+                <span>▶</span>
+                <select id="tradeGet">
+                  <option value="wood">🌲 木材</option>
+                  <option value="brick" selected>🧱 レンガ</option>
+                  <option value="wheat">🌾 小麦</option>
+                  <option value="sheep">🐑 羊毛</option>
+                  <option value="ore">⛏️ 鉱石</option>
+                </select>
+                <button id="tradeBtn" type="button">交換</button>
+              </div>
+            </div>
+
+            <div id="playerTradePanel" hidden>
+              <div class="tradeControls">
+                <label>相手：
+                  <select id="tradeTargetPlayer"></select>
+                </label>
+              </div>
+              <div class="tradeControls">
+                <span>渡す：</span>
+                <select id="pTradeGiveRes">
+                  <option value="wood">🌲 木材</option>
+                  <option value="brick">🧱 レンガ</option>
+                  <option value="wheat">🌾 小麦</option>
+                  <option value="sheep">🐑 羊毛</option>
+                  <option value="ore">⛏️ 鉱石</option>
+                </select>
+                <input type="number" id="pTradeGiveNum" min="1" max="10" value="1" class="numSmall">枚
+                <span>／ 欲しい：</span>
+                <select id="pTradeGetRes">
+                  <option value="wood">🌲 木材</option>
+                  <option value="brick" selected>🧱 レンガ</option>
+                  <option value="wheat">🌾 小麦</option>
+                  <option value="sheep">🐑 羊毛</option>
+                  <option value="ore">⛏️ 鉱石</option>
+                </select>
+                <input type="number" id="pTradeGetNum" min="1" max="10" value="1" class="numSmall">枚
+                <button id="playerTradeBtn" type="button">提案する</button>
+              </div>
+            </div>
+
+            <small class="costHint">上限：🏠5個・🏰4個・🛣️15本 ／ 建設：🛣️(木1煉1) 🏠(木1煉1麦1羊1) 🏰(麦2鉱3：🏠クリック)</small>
+          </div>
+        </div>
+
+        <!-- 3. 出目履歴＆確率グラフ ＋ ログ -->
+        <div class="panel compactPanel">
+          <div id="diceStatsBox" class="diceStatsBox"></div>
+          <div id="logs"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="js/board.js"></script>
+  <script src="client.js"></script>
+</body>
+</html>
