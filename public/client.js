@@ -5,6 +5,7 @@ let state = null;
 let myId = null;
 let tradeMode = "bank";
 let activeDevUI = null;
+let activeLogCategory = "all";
 let autoJoinAttempted = false;
 let isMuted = localStorage.getItem("catan_muted") === "true";
 
@@ -108,6 +109,8 @@ const MAX_SETTLEMENTS = 5;
 const MAX_CITIES = 4;
 const MAX_ROADS = 15;
 
+const RESOURCES = ["wood", "brick", "wheat", "sheep", "ore"];
+
 const resourceNames = {
   wood: "🌲 木材",
   brick: "🧱 レンガ",
@@ -133,6 +136,15 @@ const devCardNames = {
   victory_point: "👑 勝利点(+1)"
 };
 
+const LOG_CAT_LABELS = {
+  dice: "🎲ダイス",
+  trade: "🤝交換",
+  build: "🏗️建設",
+  robber: "♟️盗賊",
+  dev: "🃏発展",
+  system: "📢進行"
+};
+
 function escapeHTML(value) {
   return String(value).replace(/[&<>"']/g, c => ({
     "&": "&amp;",
@@ -143,7 +155,15 @@ function escapeHTML(value) {
   })[c]);
 }
 
-// URLパラメータ (?room=XXXXX) を読み取って自動入室＆リロード復帰
+function formatBundleText(bundle) {
+  const parts = [];
+  for (const r of RESOURCES) {
+    const n = Number(bundle?.[r]) || 0;
+    if (n > 0) parts.push(`${icons[r]}${n}`);
+  }
+  return parts.length > 0 ? parts.join(" ") : "0枚（なし）";
+}
+
 function checkInviteUrlOnLoad() {
   const params = new URLSearchParams(window.location.search);
   const inviteCode = (params.get("room") || "").trim().toUpperCase();
@@ -161,7 +181,6 @@ function checkInviteUrlOnLoad() {
 
 socket.on("connect", () => {
   myId = socket.id;
-  console.log("サーバー接続成功", myId);
   checkInviteUrlOnLoad();
 });
 
@@ -357,11 +376,65 @@ function renderDiceStats() {
 
   box.innerHTML = `
     <div class="diceStatsHeader">
-      <span>📊 この試合の出目回数（合計 ${totalRolls}回）</span>
+      <span>📊 出目統計（合計 ${totalRolls}回）</span>
       <span style="font-weight:normal; color:#666;">下段：理論確率</span>
     </div>
     <div class="diceChart">${colsHtml}</div>
   `;
+}
+
+function renderLogsAndSummaries() {
+  const logsEl = $("logs");
+  const tradeSummaryEl = $("tradeSummaryBox");
+  if (!logsEl) return;
+
+  const rawLogs = (state.logs || []).map(item =>
+    typeof item === "string"
+      ? { category: "system", time: "", text: item }
+      : item
+  );
+
+  // 交換カテゴリの直近履歴サマリー可視化
+  if (tradeSummaryEl) {
+    const tradeLogs = rawLogs.filter(l => l.category === "trade");
+    if (tradeLogs.length > 0 && (activeLogCategory === "trade" || activeLogCategory === "all")) {
+      const recentTrades = tradeLogs.slice(0, 3).map(l =>
+        `<div class="tradeSummaryItem">${escapeHTML(l.text)}</div>`
+      ).join("");
+      tradeSummaryEl.hidden = false;
+      tradeSummaryEl.innerHTML = `
+        <div class="tradeSummaryTitle">🤝 直近の資源交換（全${tradeLogs.length}件）</div>
+        ${recentTrades}
+      `;
+    } else {
+      tradeSummaryEl.hidden = true;
+    }
+  }
+
+  document.querySelectorAll(".logCatBtn").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.cat === activeLogCategory);
+  });
+
+  const filtered = activeLogCategory === "all"
+    ? rawLogs
+    : rawLogs.filter(l => l.category === activeLogCategory);
+
+  if (filtered.length === 0) {
+    logsEl.innerHTML = `<div style="color:#777; padding:6px;">該当カテゴリのログはまだありません</div>`;
+    return;
+  }
+
+  logsEl.innerHTML = filtered.map(item => {
+    const cat = item.category || "system";
+    const badgeLabel = LOG_CAT_LABELS[cat] || "📢進行";
+    return `
+      <div class="logRow">
+        <span class="logCatBadge cat-${cat}">${badgeLabel}</span>
+        ${item.time ? `<span class="logTime">${escapeHTML(item.time)}</span>` : ""}
+        <span class="logText">${escapeHTML(item.text)}</span>
+      </div>
+    `;
+  }).join("");
 }
 
 function render() {
@@ -385,8 +458,39 @@ function render() {
   $("roomCode").textContent = state.code;
   $("hostControls").hidden = !isHost || state.started;
 
+  // ゲーム開始前限定の順番決めダイス結果バナー
+  const orderBanner = $("orderDiceBanner");
+  if (orderBanner) {
+    const results = state.orderDiceResults || [];
+    if (!state.started && results.length > 0) {
+      orderBanner.hidden = false;
+      orderBanner.innerHTML = `
+        <strong>🎲 手番順ダイス結果（開始前決定）：</strong>
+        ${results.map(r => `<span class="orderChip">${r.rank}番: ${escapeHTML(r.name)} (${r.d1}+${r.d2}=<b>${r.total}</b>)</span>`).join(" ")}
+      `;
+    } else {
+      orderBanner.hidden = true;
+    }
+  }
+
   if ($("rematchBtn")) {
     $("rematchBtn").hidden = !(isGameOver && isHost);
+  }
+
+  // 盗賊が止まっている数字の常時表示バッジ
+  const robberBadge = $("robberStatusBadge");
+  if (robberBadge) {
+    const robberHex = (state.board || []).find(h => h.robber);
+    if (state.started && robberHex) {
+      robberBadge.hidden = false;
+      if (robberHex.number) {
+        robberBadge.textContent = `♟️ 盗賊封鎖中：【${robberHex.number}】(${icons[robberHex.resource] || ""})`;
+      } else {
+        robberBadge.textContent = `♟️ 盗賊位置：🏜️砂漠`;
+      }
+    } else {
+      robberBadge.hidden = true;
+    }
   }
 
   const longestHolder = state.players.find(p => p.id === state.longestRoadPlayer);
@@ -414,7 +518,6 @@ function render() {
   });
 
   const stealCandidates = state.stealCandidates || [];
-
   const targetPts = state.targetPoints || 10;
   if ($("targetPointsSelect") && document.activeElement !== $("targetPointsSelect")) {
     $("targetPointsSelect").value = String(targetPts);
@@ -426,17 +529,39 @@ function render() {
     const pendingDiscard = (state.discardPending || {})[p.id] || 0;
     const isLongest = state.longestRoadPlayer === p.id;
     const isArmy = state.largestArmyPlayer === p.id;
+    const isMe = p.id === myId;
+
+    // 発展カードの勝利点は他プレイヤーからは隠す（本人のみ秘密点を括弧表示、終局時は全公開）
+    const pubPts = p.publicPoints ?? p.points ?? 0;
+    const secPts = p.secretPoints || 0;
+    const pointsDisplay = isGameOver
+      ? `<b>${p.points || 0}</b> / ${targetPts}`
+      : isMe && secPts > 0
+        ? `<b>${pubPts}</b> <span class="secretVpTag" title="他プレイヤーには非公開の発展カード勝利点">(+秘密${secPts} = 計${pubPts + secPts})</span> / ${targetPts}`
+        : `<b>${pubPts}</b> / ${targetPts} <small style="color:#666;">(公開点)</small>`;
+
+    // 使用した発展カードの内訳
+    const played = p.devCardsPlayed || {};
+    const playedBadges = [];
+    if (played.knight > 0) playedBadges.push(`⚔️騎士×${played.knight}`);
+    if (played.road_building > 0) playedBadges.push(`🛣️街道×${played.road_building}`);
+    if (played.year_of_plenty > 0) playedBadges.push(`🎁発見×${played.year_of_plenty}`);
+    if (played.monopoly > 0) playedBadges.push(`💰独占×${played.monopoly}`);
+    const playedHtml = playedBadges.length > 0
+      ? playedBadges.join(" ")
+      : `<span style="color:#777;">なし</span>`;
 
     return `
       <div class="player ${i === state.turn ? "active" : ""} ${canSteal ? "stealTarget" : ""}" style="border-left: 6px solid ${p.color || "#32734b"}">
-        <b>${escapeHTML(p.name)}</b>
-        ${p.disconnected ? `<span class="titleTag" style="background:#777">⚠️切断中</span>` : ""}
+        <b>${i + 1}. ${escapeHTML(p.name)}</b>
+        ${p.disconnected ? `<span class="titleTag" style="background:#777; color:#fff;">⚠️切断中</span>` : ""}
         ${isLongest ? `<span class="titleTag" title="最長交易路 +2点">🛣️最長+2</span>` : ""}
         ${isArmy ? `<span class="titleTag" title="最大騎士力 +2点">⚔️騎士+2</span>` : ""}
         <p>${p.isCPU ? "🤖 CPU" : "👤 プレイヤー"}${p.id === state.host ? " ／ 👑 ホスト" : ""}</p>
         ${state.started ? `
-          <p>🏆 勝利点：<b>${p.points || 0}</b> / ${targetPts}</p>
-          <p>🏠 ${settlementCounts[p.id] || 0}/5 ／ 🏰 ${cityCounts[p.id] || 0}/4 ／ 🛣️ ${roadCounts[p.id] || 0}/15 ／ 🃏 ${totalRes}</p>
+          <p>🏆 勝利点：${pointsDisplay}</p>
+          <p>🏠 ${settlementCounts[p.id] || 0}/5 ／ 🏰 ${cityCounts[p.id] || 0}/4 ／ 🛣️ ${roadCounts[p.id] || 0}/15 ／ 🃏手札 ${totalRes}</p>
+          <p class="devUsageLine">⚔️ 騎士使用：<b>${p.knightsPlayed || 0}枚</b> ／ 使用済：${playedHtml}</p>
         ` : ""}
         ${pendingDiscard > 0 ? `<p class="burstBadge">💥 ${pendingDiscard}枚捨てる必要あり</p>` : ""}
         ${canSteal ? `<button type="button" class="stealBtn" data-target-id="${p.id}">🥷 1枚奪う</button>` : ""}
@@ -451,7 +576,7 @@ function render() {
   });
 
   $("turn").textContent = !state.started
-    ? "ゲーム開始待ち"
+    ? "ゲーム開始待ち（開始前にダイスで順番変更可）"
     : isGameOver
       ? `🏆 勝者：${state.winner}！`
       : (isSetup ? "【初期配置】" : "現在のターン：") +
@@ -459,6 +584,9 @@ function render() {
         (isMyTurn ? "（あなたの番）" : "（相手の番）");
 
   $("start").disabled = state.players.length < 2;
+  if ($("rollOrderBtn")) {
+    $("rollOrderBtn").disabled = state.players.length < 2 || state.started;
+  }
   $("roll").disabled = !state.started || state.phase !== "main" || !isMyTurn || state.lastRoll !== null;
   $("endTurn").disabled = !state.started || state.phase !== "main" || !isMyTurn || state.lastRoll === null || !!offer;
 
@@ -476,10 +604,12 @@ function render() {
 
   if (offer && offer.toId === myId) {
     const fromP = state.players.find(p => p.id === offer.fromId);
+    const giveToPartner = formatBundleText(offer.getBundle);
+    const getFromPartner = formatBundleText(offer.giveBundle);
     $("gameMessage").innerHTML = `
       <div class="offerBox">
-        <strong>🤝 ${escapeHTML(fromP?.name || "相手")} から貿易の提案！</strong>
-        <div>渡す：<b>${resourceNames[offer.getRes]} ${offer.getNum}枚</b> ／ もらう：<b>${resourceNames[offer.giveRes]} ${offer.giveNum}枚</b></div>
+        <strong>🤝 ${escapeHTML(fromP?.name || "相手")} から資源交換の提案！</strong>
+        <div>あなたが渡す：<b>${giveToPartner}</b> ／ あなたがもらう：<b>${getFromPartner}</b></div>
         <button type="button" id="acceptTradeBtn">⭕ 交換する</button>
         <button type="button" id="rejectTradeBtn" class="rejectBtn">❌ 断る</button>
       </div>
@@ -494,7 +624,7 @@ function render() {
     `;
     $("cancelTradeBtn").onclick = () => socket.emit("respondTrade", { accept: false });
   } else if (!state.started) {
-    $("gameMessage").textContent = "参加者を待っています（「📋 招待URLコピー」で友達を招待できます）";
+    $("gameMessage").textContent = "参加者を待っています（「🎲 ダイスで順番決定」は開始前のみ使用できます）";
   } else if (isGameOver) {
     $("gameMessage").textContent = `ゲーム終了！${state.winner} が${targetPts}ポイント先取しました！`;
   } else if (isSetup) {
@@ -601,7 +731,7 @@ function render() {
         const hintText = card.boughtThisTurn
           ? "引いたターンは使えません"
           : isVP
-            ? "自動的に勝利点+1されます"
+            ? "あなただけに秘密の勝利点+1（他プレイヤーには非表示）"
             : (!timingOk ? "サイコロを振った後に使えます" : "クリックして使用");
 
         return `
@@ -716,6 +846,17 @@ function render() {
     pTradeBtn.disabled = !canTradeNow || others.length === 0;
   }
 
+  // 自分の所持枚数を超えて「渡す」に入力できないよう上限更新
+  if (me) {
+    document.querySelectorAll(".pGiveInput").forEach(inp => {
+      const r = inp.dataset.res;
+      inp.max = me.resources[r] || 0;
+      if (Number(inp.value) > (me.resources[r] || 0)) {
+        inp.value = me.resources[r] || 0;
+      }
+    });
+  }
+
   renderBoard(
     me,
     isMyTurn,
@@ -725,10 +866,7 @@ function render() {
   );
 
   renderDiceStats();
-
-  $("logs").innerHTML = (state.logs || [])
-    .map(message => `<div>${escapeHTML(message)}</div>`)
-    .join("");
+  renderLogsAndSummaries();
 }
 
 function renderBoard(me, isMyTurn, mySettlementCount, myCityCount, myRoadCount) {
@@ -760,11 +898,16 @@ function renderBoard(me, isMyTurn, mySettlementCount, myCityCount, myRoadCount) 
       const dotCount = hex.number ? (PROBABILITY_DOTS[hex.number] || 0) : 0;
       const dotsHtml = dotCount > 0 ? `<span class="probDots">${"•".repeat(dotCount)}</span>` : "";
 
+      // 盗賊が止まっている数字も常時見えるように表示
+      const numberChipHtml = hex.number
+        ? `<strong class="${isHotNumber ? "hotNumber" : ""}" title="${hex.robber ? `盗賊により数字 ${hex.number} が封鎖中` : ""}">${hex.robber ? `🚫${hex.number}` : hex.number}${dotsHtml}</strong>`
+        : "";
+
       return `
         <div class="hex ${escapeHTML(hex.resource)} ${hex.robber ? "hasRobber" : ""} ${isRobberTurn && !hex.robber ? "robberTarget" : ""} ${isRolledHex ? "rolledHex" : ""}" data-hex-id="${hex.id}">
           <span>${icons[hex.resource] || "❓"}</span>
-          ${hex.number ? `<strong class="${isHotNumber ? "hotNumber" : ""}" title="${hex.robber ? "盗賊により封鎖中" : ""}">${hex.robber ? "🚫" : hex.number}${dotsHtml}</strong>` : ""}
-          ${hex.robber ? `<div class="robberPawn justMoved" title="盗賊（このタイルの資源生産をストップ中）">♟️</div>` : ""}
+          ${numberChipHtml}
+          ${hex.robber ? `<div class="robberPawn justMoved" title="盗賊（数字 ${hex.number || "砂漠"} を封鎖中）">♟️</div>` : ""}
         </div>
       `;
     }).join("");
@@ -879,6 +1022,12 @@ $("removeCPU").onclick = () => {
   socket.emit("removeCPU");
 };
 
+if ($("rollOrderBtn")) {
+  $("rollOrderBtn").onclick = () => {
+    socket.emit("rollTurnOrder");
+  };
+}
+
 $("start").onclick = () => {
   socket.emit("startGame");
 };
@@ -930,14 +1079,36 @@ if ($("tradeBtn")) {
   };
 }
 
-if ($("playerTradeBtn")) {
-  $("playerTradeBtn").onclick = () => {
-    socket.emit("proposeTrade", {
-      toId: $("tradeTargetPlayer").value,
-      giveRes: $("pTradeGiveRes").value,
-      giveNum: Number($("pTradeGiveNum").value) || 1,
-      getRes: $("pTradeGetRes").value,
-      getNum: Number($("pTradeGetNum").value) || 1
+if ($("resetTradeInputsBtn")) {
+  $("resetTradeInputsBtn").onclick = () => {
+    document.querySelectorAll(".pGiveInput, .pGetInput").forEach(inp => {
+      inp.value = 0;
     });
   };
 }
+
+if ($("playerTradeBtn")) {
+  $("playerTradeBtn").onclick = () => {
+    const giveBundle = {};
+    const getBundle = {};
+    document.querySelectorAll(".pGiveInput").forEach(inp => {
+      giveBundle[inp.dataset.res] = Math.max(0, Math.floor(Number(inp.value) || 0));
+    });
+    document.querySelectorAll(".pGetInput").forEach(inp => {
+      getBundle[inp.dataset.res] = Math.max(0, Math.floor(Number(inp.value) || 0));
+    });
+
+    socket.emit("proposeTrade", {
+      toId: $("tradeTargetPlayer").value,
+      giveBundle,
+      getBundle
+    });
+  };
+}
+
+document.querySelectorAll(".logCatBtn").forEach(btn => {
+  btn.onclick = () => {
+    activeLogCategory = btn.dataset.cat || "all";
+    renderLogsAndSummaries();
+  };
+});

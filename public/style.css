@@ -988,3 +988,161 @@ button:disabled {
   color: #666;
   line-height: 1;
 }
+/* ===== 盗賊封鎖数字バッジ ===== */
+.robberStatusBadge {
+  background: #ffebee;
+  color: #b71c1c;
+  border: 1.5px solid #e53935;
+  padding: 3px 9px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: bold;
+}
+
+/* ===== ゲーム開始前ダイス順番決め ===== */
+.orderBtn {
+  background: #1565c0;
+}
+
+.orderBtn:hover {
+  background: #0d47a1;
+}
+
+.orderDiceBanner {
+  background: #e3f2fd;
+  border: 1px solid #90caf9;
+  border-radius: 8px;
+  padding: 6px 8px;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: #0d47a1;
+}
+
+.orderChip {
+  display: inline-block;
+  background: #fff;
+  border: 1px solid #bbdefb;
+  border-radius: 5px;
+  padding: 1px 6px;
+  margin: 2px 2px 0 0;
+}
+
+/* ===== 発展カード秘密点・使用履歴表示 ===== */
+.secretVpTag {
+  color: #e65100;
+  font-weight: bold;
+  font-size: 11px;
+}
+
+.devUsageLine {
+  font-size: 11px;
+  color: #37474f;
+  background: rgba(255, 255, 255, 0.7);
+  padding: 2px 5px;
+  border-radius: 4px;
+  margin-top: 3px;
+}
+
+/* ===== 自由資源交換フォーム ===== */
+.freeTradeGrid {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 4px 0;
+}
+
+.freeTradeRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 12px;
+}
+
+.freeTradeLabel {
+  font-weight: bold;
+  min-width: 66px;
+}
+
+.numTiny {
+  width: 38px;
+  padding: 2px 4px;
+  margin: 0 0 0 2px;
+  font-size: 12px;
+}
+
+/* ===== カテゴリ別ログ＆交換履歴サマリー ===== */
+.tradeSummaryBox {
+  background: #fffde7;
+  border: 1px solid #fff59d;
+  border-radius: 6px;
+  padding: 5px 8px;
+  margin-bottom: 6px;
+  font-size: 11px;
+}
+
+.tradeSummaryTitle {
+  font-weight: bold;
+  color: #f57f17;
+  margin-bottom: 2px;
+}
+
+.tradeSummaryItem {
+  color: #333;
+  padding: 1px 0;
+}
+
+.logFilterBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.logCatBtn {
+  background: #e0e7dd;
+  color: #26352b;
+  padding: 3px 7px;
+  font-size: 11px;
+  border-radius: 5px;
+}
+
+.logCatBtn:hover {
+  background: #cbd6c6;
+}
+
+.logCatBtn.active {
+  background: #244f39;
+  color: #fff;
+}
+
+.logRow {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 3px 4px;
+  border-bottom: 1px solid #eee;
+  line-height: 1.35;
+}
+
+.logCatBadge {
+  font-size: 10px;
+  font-weight: bold;
+  padding: 1px 5px;
+  border-radius: 4px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.cat-dice { background: #e8f5e9; color: #2e7d32; }
+.cat-trade { background: #fff8e1; color: #ef6c00; }
+.cat-build { background: #e3f2fd; color: #1565c0; }
+.cat-robber { background: #ffebee; color: #c62828; }
+.cat-dev { background: #f3e5f5; color: #6a1b9a; }
+.cat-system { background: #eceff1; color: #455a64; }
+
+.logTime {
+  font-size: 10px;
+  color: #888;
+  flex-shrink: 0;
+}

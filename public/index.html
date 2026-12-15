@@ -37,6 +37,7 @@
         <div class="boardHeader">
           <h2>🏝️ カタンの盤面</h2>
           <div class="boardBadges">
+            <span id="robberStatusBadge" class="robberStatusBadge" hidden></span>
             <span id="bonusBadges" class="bonusBadges"></span>
             <span class="roomBadge">
               部屋：<b id="roomCode"></b>
@@ -68,9 +69,11 @@
             </select>
             <button id="addCPU">🤖 CPU追加</button>
             <button id="removeCPU">削除</button>
+            <button id="rollOrderBtn" type="button" class="orderBtn">🎲 ダイスで順番決定</button>
             <button id="start">🎮 開始</button>
           </div>
-          
+          <div id="orderDiceBanner" class="orderDiceBanner" hidden></div>
+
           <div class="turnHeader">
             <h3 id="turn" class="turnTitle"></h3>
             <button id="rematchBtn" type="button" hidden>🔄 もう1戦する</button>
@@ -110,7 +113,7 @@
               <strong>🚢 貿易</strong>
               <div class="tradeTabs">
                 <button type="button" id="tabBankTrade" class="tradeTab active">🏦 銀行・港と交換</button>
-                <button type="button" id="tabPlayerTrade" class="tradeTab">🤝 フレンドと交換</button>
+                <button type="button" id="tabPlayerTrade" class="tradeTab">🤝 自由交換（0枚・複数種OK）</button>
               </div>
             </div>
 
@@ -141,27 +144,29 @@
                 <label>相手：
                   <select id="tradeTargetPlayer"></select>
                 </label>
+                <button type="button" id="resetTradeInputsBtn" class="rejectBtn" style="padding:3px 7px; font-size:11px;">枚数リセット</button>
               </div>
-              <div class="tradeControls">
-                <span>渡す：</span>
-                <select id="pTradeGiveRes">
-                  <option value="wood">🌲 木材</option>
-                  <option value="brick">🧱 レンガ</option>
-                  <option value="wheat">🌾 小麦</option>
-                  <option value="sheep">🐑 羊毛</option>
-                  <option value="ore">⛏️ 鉱石</option>
-                </select>
-                <input type="number" id="pTradeGiveNum" min="1" max="10" value="1" class="numSmall">枚
-                <span>／ 欲しい：</span>
-                <select id="pTradeGetRes">
-                  <option value="wood">🌲 木材</option>
-                  <option value="brick" selected>🧱 レンガ</option>
-                  <option value="wheat">🌾 小麦</option>
-                  <option value="sheep">🐑 羊毛</option>
-                  <option value="ore">⛏️ 鉱石</option>
-                </select>
-                <input type="number" id="pTradeGetNum" min="1" max="10" value="1" class="numSmall">枚
-                <button id="playerTradeBtn" type="button">提案する</button>
+              <div class="freeTradeGrid">
+                <div class="freeTradeRow">
+                  <span class="freeTradeLabel">📤 渡す：</span>
+                  <label>🌲<input type="number" class="pGiveInput numTiny" data-res="wood" min="0" max="20" value="0"></label>
+                  <label>🧱<input type="number" class="pGiveInput numTiny" data-res="brick" min="0" max="20" value="0"></label>
+                  <label>🌾<input type="number" class="pGiveInput numTiny" data-res="wheat" min="0" max="20" value="0"></label>
+                  <label>🐑<input type="number" class="pGiveInput numTiny" data-res="sheep" min="0" max="20" value="0"></label>
+                  <label>⛏️<input type="number" class="pGiveInput numTiny" data-res="ore" min="0" max="20" value="0"></label>
+                </div>
+                <div class="freeTradeRow">
+                  <span class="freeTradeLabel">📥 もらう：</span>
+                  <label>🌲<input type="number" class="pGetInput numTiny" data-res="wood" min="0" max="20" value="0"></label>
+                  <label>🧱<input type="number" class="pGetInput numTiny" data-res="brick" min="0" max="20" value="0"></label>
+                  <label>🌾<input type="number" class="pGetInput numTiny" data-res="wheat" min="0" max="20" value="0"></label>
+                  <label>🐑<input type="number" class="pGetInput numTiny" data-res="sheep" min="0" max="20" value="0"></label>
+                  <label>⛏️<input type="number" class="pGetInput numTiny" data-res="ore" min="0" max="20" value="0"></label>
+                </div>
+              </div>
+              <div class="tradeControls" style="margin-top:4px;">
+                <button id="playerTradeBtn" type="button">🤝 この内容で交換提案する</button>
+                <small style="color:#555; font-size:11px;">※片方0枚（譲渡）や2種以上の同時交換も可能</small>
               </div>
             </div>
 
@@ -169,9 +174,18 @@
           </div>
         </div>
 
-        <!-- 3. 出目履歴＆確率グラフ ＋ ログ -->
+        <!-- 3. 出目履歴＆確率グラフ ＋ カテゴリ別ログ -->
         <div class="panel compactPanel">
           <div id="diceStatsBox" class="diceStatsBox"></div>
+          <div id="tradeSummaryBox" class="tradeSummaryBox" hidden></div>
+          <div class="logFilterBar">
+            <button type="button" class="logCatBtn active" data-cat="all">すべて</button>
+            <button type="button" class="logCatBtn" data-cat="dice">🎲 ダイス</button>
+            <button type="button" class="logCatBtn" data-cat="trade">🤝 交換</button>
+            <button type="button" class="logCatBtn" data-cat="build">🏗️ 建設</button>
+            <button type="button" class="logCatBtn" data-cat="robber">♟️ 盗賊</button>
+            <button type="button" class="logCatBtn" data-cat="dev">🃏 発展</button>
+          </div>
           <div id="logs"></div>
         </div>
       </div>
