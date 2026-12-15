@@ -13,6 +13,13 @@ const rooms = new Map();
 const socketRooms = new Map();
 
 const RESOURCES = ["wood", "brick", "wheat", "sheep", "ore"];
+const RESOURCE_LABELS = {
+  wood: "🌲木材",
+  brick: "🧱レンガ",
+  wheat: "🌾小麦",
+  sheep: "🐑羊毛",
+  ore: "⛏️鉱石"
+};
 
 const MAX_SETTLEMENTS = 5;
 const MAX_CITIES = 4;
@@ -71,6 +78,15 @@ const HARBOR_TYPES = [
   "3:1", "3:1", "3:1", "3:1",
   "wood", "brick", "wheat", "sheep", "ore"
 ];
+
+function formatResBundle(bundle) {
+  const parts = [];
+  for (const r of RESOURCES) {
+    const n = Number(bundle?.[r]) || 0;
+    if (n > 0) parts.push(`${RESOURCE_LABELS[r]}×${n}`);
+  }
+  return parts.length > 0 ? parts.join("・") : "なし（0枚）";
+}
 
 function createBoard() {
   const positions = [];
@@ -268,7 +284,7 @@ function updateLongestRoad(room) {
     if (bestPlayerId) {
       const holder = room.players.find(p => p.id === bestPlayerId);
       if (holder) {
-        log(room, `🛣️ ${holder.name} が「最長交易路（${bestLength}本 / +2点）」を獲得しました！`);
+        log(room, `🛣️ ${holder.name} が「最長交易路（${bestLength}本 / +2点）」を獲得しました！`, "build");
       }
     }
   } else if (bestPlayerId) {
@@ -293,12 +309,13 @@ function updateLargestArmy(room) {
     room.largestArmyPlayer = bestPlayerId;
     const holder = room.players.find(p => p.id === bestPlayerId);
     if (holder) {
-      log(room, `⚔️ ${holder.name} が「最大騎士力（騎士${bestCount}回 / +2点）」を獲得しました！`);
+      log(room, `⚔️ ${holder.name} が「最大騎士力（騎士${bestCount}回 / +2点）」を獲得しました！`, "dev");
     }
   }
 }
 
-function getPlayerPoints(room, player) {
+// 公開勝利点（開拓地・都市・最長交易路・最大騎士力のみ：発展カードVPは含まない）
+function getPublicPlayerPoints(room, player) {
   let points = 0;
 
   for (const [vId, ownerId] of Object.entries(room.settlements || {})) {
@@ -307,12 +324,20 @@ function getPlayerPoints(room, player) {
     }
   }
 
-  points += (player.devCards || []).filter(c => c.type === "victory_point").length;
-
   if (room.longestRoadPlayer === player.id) points += 2;
   if (room.largestArmyPlayer === player.id) points += 2;
 
   return points;
+}
+
+// 秘密の勝利点（発展カードの勝利点カード枚数）
+function getSecretDevPoints(player) {
+  return (player.devCards || []).filter(c => c.type === "victory_point").length;
+}
+
+// 合計勝利点（勝利判定用）
+function getPlayerPoints(room, player) {
+  return getPublicPlayerPoints(room, player) + getSecretDevPoints(player);
 }
 
 function handleSevenRolled(room, rollerPlayer) {
@@ -329,10 +354,10 @@ function handleSevenRolled(room, rollerPlayer) {
           const picked = available[Math.floor(Math.random() * available.length)];
           p.resources[picked]--;
         }
-        log(room, `💥 バースト！${p.name} は資源が${total}枚あったため${discardCount}枚捨てました`);
+        log(room, `💥 バースト！${p.name} は資源が${total}枚あったため${discardCount}枚捨てました`, "robber");
       } else {
         pending[p.id] = discardCount;
-        log(room, `💥 バースト！${p.name} は資源が${total}枚あるため${discardCount}枚捨ててください`);
+        log(room, `💥 バースト！${p.name} は資源が${total}枚あるため${discardCount}枚捨ててください`, "robber");
       }
     }
   }
@@ -420,7 +445,7 @@ function checkVictory(room) {
     if (points >= target) {
       room.phase = "gameover";
       room.winner = player.name;
-      log(room, `🏆 ${player.name} が${points}ポイント（目標${target}点）に到達し、勝利しました！！`);
+      log(room, `🏆 ${player.name} が${points}ポイント（目標${target}点）に到達し、勝利しました！！`, "system");
       return true;
     }
   }
@@ -433,7 +458,7 @@ function grantInitialResources(room, player, vertexId) {
     const isAdjacent = hex.corners.some(c => c.id === vertexId);
     if (isAdjacent) {
       player.resources[hex.resource]++;
-      log(room, `${player.name} が初期資源 ${hex.resource} を1個獲得！`);
+      log(room, `${player.name} が初期資源 ${RESOURCE_LABELS[hex.resource]} を1個獲得！`, "build");
     }
   }
 }
@@ -454,8 +479,8 @@ function advanceSetupTurn(room) {
     room.lastRoll = null;
     room.prevRoll = null;
     room.devPlayedThisTurn = false;
-    log(room, "🎉 初期配置完了！通常ターンを開始します");
-    log(room, "最初のプレイヤー：" + currentPlayer(room).name);
+    log(room, "🎉 初期配置完了！通常ターンを開始します", "system");
+    log(room, "最初のプレイヤー：" + currentPlayer(room).name, "system");
 
     if (currentPlayer(room).isCPU) {
       scheduleCPU(room);
@@ -464,7 +489,7 @@ function advanceSetupTurn(room) {
   }
 
   const nextP = currentPlayer(room);
-  log(room, `初期開拓地を配置してください：${nextP.name}`);
+  log(room, `初期開拓地を配置してください：${nextP.name}`, "build");
 
   if (nextP.isCPU) {
     scheduleCPUSetup(room);
@@ -489,7 +514,7 @@ function scheduleCPUSetup(room) {
     if (validVertices.length > 0) {
       const chosenV = validVertices[Math.floor(Math.random() * validVertices.length)];
       room.settlements[chosenV] = player.id;
-      log(room, `${player.name} が初期開拓地を建てました`);
+      log(room, `${player.name} が初期開拓地を建てました`, "build");
 
       if (room.setupStep >= room.players.length) {
         grantInitialResources(room, player, chosenV);
@@ -502,7 +527,7 @@ function scheduleCPUSetup(room) {
       if (validEdges.length > 0) {
         const chosenE = validEdges[Math.floor(Math.random() * validEdges.length)];
         room.roads[chosenE] = player.id;
-        log(room, `${player.name} が初期街道を配置しました`);
+        log(room, `${player.name} が初期街道を配置しました`, "build");
       }
     }
 
@@ -540,18 +565,31 @@ function publicState(room) {
     discardPending: room.discardPending || {},
     tradeOffer: room.tradeOffer || null,
     winner: room.winner || null,
-    players: room.players.map((p, idx) => ({
-      id: p.id,
-      name: p.name,
-      color: PLAYER_COLORS[idx % PLAYER_COLORS.length],
-      isCPU: p.isCPU,
-      disconnected: !!p.disconnected,
-      difficulty: p.difficulty,
-      resources: { ...p.resources },
-      devCards: (p.devCards || []).map(c => ({ ...c })),
-      knightsPlayed: p.knightsPlayed || 0,
-      points: getPlayerPoints(room, p)
-    })),
+    orderDiceResults: room.orderDiceResults || [],
+    players: room.players.map((p, idx) => {
+      const publicPoints = getPublicPlayerPoints(room, p);
+      const secretPoints = getSecretDevPoints(p);
+      return {
+        id: p.id,
+        name: p.name,
+        color: PLAYER_COLORS[idx % PLAYER_COLORS.length],
+        isCPU: p.isCPU,
+        disconnected: !!p.disconnected,
+        difficulty: p.difficulty,
+        resources: { ...p.resources },
+        devCards: (p.devCards || []).map(c => ({ ...c })),
+        devCardsPlayed: {
+          knight: p.devCardsPlayed?.knight || 0,
+          road_building: p.devCardsPlayed?.road_building || 0,
+          year_of_plenty: p.devCardsPlayed?.year_of_plenty || 0,
+          monopoly: p.devCardsPlayed?.monopoly || 0
+        },
+        knightsPlayed: p.knightsPlayed || 0,
+        publicPoints,
+        secretPoints,
+        points: room.phase === "gameover" ? publicPoints + secretPoints : publicPoints
+      };
+    }),
     board: room.board,
     harbors: room.harbors || [],
     edges: room.edges || [],
@@ -565,13 +603,21 @@ function publicState(room) {
     logs: room.logs
   };
 }
+
 function broadcast(room) {
   io.to(room.code).emit("update", publicState(room));
 }
 
-function log(room, message) {
-  room.logs.unshift(message);
-  room.logs = room.logs.slice(0, 45);
+function log(room, message, category = "system") {
+  const now = new Date();
+  const time = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+  room.logs.unshift({
+    id: Date.now() + Math.random(),
+    category,
+    time,
+    text: message
+  });
+  room.logs = room.logs.slice(0, 80);
 }
 
 function getRoom(socket) {
@@ -605,7 +651,7 @@ function produceResources(room, roll) {
 
       const gain = (room.cities || {})[corner.id] ? 2 : 1;
       player.resources[hex.resource] += gain;
-      log(room, `${player.name} が ${hex.resource} を${gain}個獲得！`);
+      log(room, `${player.name} が ${RESOURCE_LABELS[hex.resource]} を${gain}個獲得！`, "dice");
     }
   }
 }
@@ -617,7 +663,7 @@ function stealOneResourceFrom(room, thiefPlayer, victimPlayer) {
   const stolen = availableRes[Math.floor(Math.random() * availableRes.length)];
   victimPlayer.resources[stolen]--;
   thiefPlayer.resources[stolen]++;
-  log(room, `🥷 ${thiefPlayer.name} が ${victimPlayer.name} から資源を1枚奪いました！`);
+  log(room, `🥷 ${thiefPlayer.name} が ${victimPlayer.name} から資源を1枚奪いました！`, "robber");
 }
 
 function moveRobberToHex(room, hexId, moverPlayer) {
@@ -625,7 +671,8 @@ function moveRobberToHex(room, hexId, moverPlayer) {
   if (!targetHex || targetHex.robber) return false;
 
   room.board.forEach(h => { h.robber = (h.id === hexId); });
-  log(room, `♟️ ${moverPlayer.name} が盗賊を移動しました`);
+  const numLabel = targetHex.number ? `数字「${targetHex.number}」(${RESOURCE_LABELS[targetHex.resource]})` : "砂漠";
+  log(room, `♟️ ${moverPlayer.name} が盗賊を ${numLabel} に移動しました`, "robber");
 
   const victimIds = new Set();
   targetHex.corners.forEach(c => {
@@ -650,7 +697,7 @@ function moveRobberToHex(room, hexId, moverPlayer) {
   } else {
     room.stealCandidates = validVictims.map(p => p.id);
     room.phase = "robber_steal";
-    log(room, `🎯 ${moverPlayer.name} は資源を奪う相手を選択してください`);
+    log(room, `🎯 ${moverPlayer.name} は資源を奪う相手を選択してください`, "robber");
   }
 
   return true;
@@ -680,8 +727,9 @@ function runCPUBuildAI(room, player) {
   if (knightIdx !== -1 && !room.devPlayedThisTurn) {
     player.devCards.splice(knightIdx, 1);
     player.knightsPlayed++;
+    player.devCardsPlayed.knight++;
     room.devPlayedThisTurn = true;
-    log(room, `⚔️ ${player.name} が騎士カードを使用しました！`);
+    log(room, `⚔️ ${player.name} が騎士カードを使用しました！（累計${player.knightsPlayed}枚目）`, "dev");
     updateLargestArmy(room);
 
     const candidates = room.board.filter(h => !h.robber);
@@ -696,7 +744,7 @@ function runCPUBuildAI(room, player) {
         room.cities[vId] = true;
         counts.cities++;
         counts.settlements--;
-        log(room, `🏰 ${player.name} が開拓地を都市へアップグレードしました！`);
+        log(room, `🏰 ${player.name} が開拓地を都市へアップグレードしました！`, "build");
         break;
       }
     }
@@ -708,7 +756,7 @@ function runCPUBuildAI(room, player) {
         r.wood--; r.brick--; r.wheat--; r.sheep--;
         room.settlements[vId] = player.id;
         counts.settlements++;
-        log(room, `🏠 ${player.name} が新しい開拓地を建てました！`);
+        log(room, `🏠 ${player.name} が新しい開拓地を建てました！`, "build");
         updateLongestRoad(room);
         break;
       }
@@ -721,7 +769,7 @@ function runCPUBuildAI(room, player) {
         r.wood--; r.brick--;
         room.roads[edge.id] = player.id;
         counts.roads++;
-        log(room, `🛣️ ${player.name} が街道を建設しました！`);
+        log(room, `🛣️ ${player.name} が街道を建設しました！`, "build");
         updateLongestRoad(room);
         break;
       }
@@ -732,7 +780,7 @@ function runCPUBuildAI(room, player) {
     r.sheep--; r.wheat--; r.ore--;
     const cardType = room.devDeck.pop();
     player.devCards.push({ type: cardType, boughtThisTurn: true });
-    log(room, `🃏 ${player.name} が発展カードを1枚引きました`);
+    log(room, `🃏 ${player.name} が発展カードを1枚引きました`, "dev");
   }
 }
 
@@ -754,7 +802,7 @@ function nextTurn(room) {
   room.lastRoll = null;
   room.devPlayedThisTurn = false;
 
-  log(room, "次のプレイヤー：" + currentPlayer(room).name);
+  log(room, "次のプレイヤー：" + currentPlayer(room).name, "system");
   broadcast(room);
 
   if (currentPlayer(room).isCPU) {
@@ -773,7 +821,7 @@ function scheduleCPU(room) {
     const result = rollDice();
     room.lastRoll = result;
     recordRoll(room, result);
-    log(room, player.name + " がサイコロを振りました：" + result);
+    log(room, `🎲 ${player.name} がサイコロを振りました：【${result}】`, "dice");
 
     if (result === 7) {
       const readyToMove = handleSevenRolled(room, player);
@@ -806,6 +854,12 @@ function createPlayer(id, name, isCPU = false, difficulty = null) {
     difficulty,
     resources: Object.fromEntries(RESOURCES.map(r => [r, 0])),
     devCards: [],
+    devCardsPlayed: {
+      knight: 0,
+      road_building: 0,
+      year_of_plenty: 0,
+      monopoly: 0
+    },
     knightsPlayed: 0
   };
 }
@@ -837,6 +891,12 @@ function initNewGame(room) {
   room.players.forEach(p => {
     p.resources = Object.fromEntries(RESOURCES.map(r => [r, 0]));
     p.devCards = [];
+    p.devCardsPlayed = {
+      knight: 0,
+      road_building: 0,
+      year_of_plenty: 0,
+      monopoly: 0
+    };
     p.knightsPlayed = 0;
   });
 
@@ -845,8 +905,9 @@ function initNewGame(room) {
   room.harbors = boardData.harbors;
   room.edges = boardData.edges;
 
-  room.logs = [`🏝️ ゲーム開始（${room.targetPoints || 10}ポイント先取）！まずは初期開拓地と街道を2セットずつ配置します`];
-  log(room, `初期開拓地を配置してください：${currentPlayer(room).name}`);
+  room.logs = [];
+  log(room, `🏝️ ゲーム開始（${room.targetPoints || 10}ポイント先取）！まずは初期開拓地と街道を2セットずつ配置します`, "system");
+  log(room, `初期開拓地を配置してください：${currentPlayer(room).name}`, "build");
   broadcast(room);
 
   if (currentPlayer(room).isCPU) {
@@ -854,7 +915,6 @@ function initNewGame(room) {
   }
 }
 
-// プレイヤーIDを差し替えてリロード復帰させる
 function reassignPlayerId(room, oldId, newId) {
   const player = room.players.find(p => p.id === oldId);
   if (!player) return;
@@ -896,12 +956,10 @@ function leaveRoom(socket) {
   const player = room.players.find(p => p.id === socket.id);
   if (!player) return;
 
-  // ゲーム開始済みの場合は即削除せず「一時切断状態」にしてリロード復帰を待つ
   if (room.started) {
     player.disconnected = true;
-    log(room, `⚠️ ${player.name} の接続が切れました（同じ名前で再入室すると復帰できます）`);
+    log(room, `⚠️ ${player.name} の接続が切れました（同じ名前で再入室すると復帰できます）`, "system");
 
-    // 人間プレイヤーが全員いなくなったら5分後に部屋を削除
     const anyHumanOnline = room.players.some(p => !p.isCPU && !p.disconnected);
     if (!anyHumanOnline) {
       setTimeout(() => {
@@ -916,8 +974,8 @@ function leaveRoom(socket) {
     return;
   }
 
-  // ゲーム開始前のロビーなら通常通り退出
   room.players = room.players.filter(p => p.id !== socket.id);
+  room.orderDiceResults = [];
 
   if (room.players.length === 0) {
     rooms.delete(room.code);
@@ -933,8 +991,6 @@ function leaveRoom(socket) {
 }
 
 io.on("connection", socket => {
-  console.log("接続:", socket.id);
-
   socket.on("createRoom", ({ name }) => {
     if (getRoom(socket)) leaveRoom(socket);
 
@@ -958,6 +1014,7 @@ io.on("connection", socket => {
       discardPending: {},
       tradeOffer: null,
       winner: null,
+      orderDiceResults: [],
       players: [
         createPlayer(socket.id, String(name || "Player").slice(0, 16))
       ],
@@ -971,8 +1028,9 @@ io.on("connection", socket => {
       lastRoll: null,
       prevRoll: null,
       rollHistory: {},
-      logs: ["部屋を作成しました！"]
+      logs: []
     };
+    log(room, "部屋を作成しました！", "system");
 
     rooms.set(code, room);
     socketRooms.set(socket.id, code);
@@ -989,14 +1047,13 @@ io.on("connection", socket => {
     const room = rooms.get(String(code || "").toUpperCase());
     if (!room) return socket.emit("errorMessage", "部屋が見つかりません");
 
-    // ゲーム開始済みでも、同じ名前のプレイヤーがいればリロード復帰させる
     if (room.started) {
       const existing = room.players.find(p => !p.isCPU && p.name === cleanName);
       if (existing) {
         reassignPlayerId(room, existing.id, socket.id);
         socketRooms.set(socket.id, room.code);
         socket.join(room.code);
-        log(room, `🔄 ${cleanName} が再接続してゲームに復帰しました！`);
+        log(room, `🔄 ${cleanName} が再接続してゲームに復帰しました！`, "system");
         socket.emit("joined", publicState(room));
         broadcast(room);
         return;
@@ -1007,6 +1064,7 @@ io.on("connection", socket => {
     if (room.players.length >= 6) return socket.emit("errorMessage", "部屋は満員です");
 
     room.players.push(createPlayer(socket.id, cleanName));
+    room.orderDiceResults = [];
 
     socketRooms.set(socket.id, room.code);
     socket.join(room.code);
@@ -1021,7 +1079,7 @@ io.on("connection", socket => {
 
     const pts = Math.min(20, Math.max(5, Math.floor(Number(targetPoints) || 10)));
     room.targetPoints = pts;
-    log(room, `🏆 勝利条件を「${pts}ポイント」に変更しました`);
+    log(room, `🏆 勝利条件を「${pts}ポイント」に変更しました`, "system");
     broadcast(room);
   });
 
@@ -1037,8 +1095,9 @@ io.on("connection", socket => {
       true,
       ["easy", "normal", "smart"].includes(difficulty) ? difficulty : "smart"
     ));
+    room.orderDiceResults = [];
 
-    log(room, "CPUを追加しました");
+    log(room, "CPUを追加しました", "system");
     broadcast(room);
   });
 
@@ -1049,8 +1108,47 @@ io.on("connection", socket => {
     const index = room.players.map(p => p.isCPU).lastIndexOf(true);
     if (index !== -1) {
       room.players.splice(index, 1);
-      log(room, "CPUを削除しました");
+      room.orderDiceResults = [];
+      log(room, "CPUを削除しました", "system");
     }
+    broadcast(room);
+  });
+
+  // ゲーム開始前限定：ダイスで順番を決める（タイブレーク対応）
+  socket.on("rollTurnOrder", () => {
+    const room = getRoom(socket);
+    if (!room || room.host !== socket.id || room.started) return;
+    if (room.players.length < 2) return socket.emit("errorMessage", "2人以上必要です");
+
+    const entries = room.players.map(p => ({
+      player: p,
+      d1: Math.ceil(Math.random() * 6),
+      d2: Math.ceil(Math.random() * 6),
+      tieBreaker: Math.random()
+    }));
+
+    entries.sort((a, b) => {
+      const sumA = a.d1 + a.d2;
+      const sumB = b.d1 + b.d2;
+      if (sumB !== sumA) return sumB - sumA;
+      return b.tieBreaker - a.tieBreaker;
+    });
+
+    room.players = entries.map(e => e.player);
+    room.turn = 0;
+    room.orderDiceResults = entries.map((e, idx) => ({
+      rank: idx + 1,
+      id: e.player.id,
+      name: e.player.name,
+      d1: e.d1,
+      d2: e.d2,
+      total: e.d1 + e.d2
+    }));
+
+    const summary = room.orderDiceResults
+      .map(r => `${r.rank}番:${r.name}(${r.total})`)
+      .join(" → ");
+    log(room, `🎲 ダイスで手番順を決定しました！ ${summary}`, "dice");
     broadcast(room);
   });
 
@@ -1086,7 +1184,7 @@ io.on("connection", socket => {
     r.sheep--; r.wheat--; r.ore--;
     const cardType = room.devDeck.pop();
     player.devCards.push({ type: cardType, boughtThisTurn: true });
-    log(room, `🃏 ${player.name} が発展カードを1枚引きました（残り${room.devDeck.length}枚）`);
+    log(room, `🃏 ${player.name} が発展カードを1枚引きました（残り${room.devDeck.length}枚）`, "dev");
 
     checkVictory(room);
     broadcast(room);
@@ -1109,9 +1207,10 @@ io.on("connection", socket => {
     if (card.type === "knight") {
       player.devCards.splice(idx, 1);
       player.knightsPlayed++;
+      player.devCardsPlayed.knight++;
       room.devPlayedThisTurn = true;
       room.phase = "robber";
-      log(room, `⚔️ ${player.name} が騎士カードを使用！移動先のタイルをクリックして盗賊を動かしてください`);
+      log(room, `⚔️ ${player.name} が騎士カードを使用！（累計${player.knightsPlayed}枚目）移動先のタイルをクリックして盗賊を動かしてください`, "dev");
       updateLargestArmy(room);
       checkVictory(room);
       broadcast(room);
@@ -1120,10 +1219,11 @@ io.on("connection", socket => {
 
     if (card.type === "road_building") {
       player.devCards.splice(idx, 1);
+      player.devCardsPlayed.road_building++;
       room.devPlayedThisTurn = true;
       room.freeRoadsLeft = 2;
       room.phase = "free_roads";
-      log(room, `🛣️ ${player.name} が「街道建設」を使用！無料で街道を2本引けます`);
+      log(room, `🛣️ ${player.name} が「街道建設」を使用！無料で街道を2本引けます`, "dev");
       broadcast(room);
       return;
     }
@@ -1131,10 +1231,11 @@ io.on("connection", socket => {
     if (card.type === "year_of_plenty") {
       if (!RESOURCES.includes(res1) || !RESOURCES.includes(res2)) return;
       player.devCards.splice(idx, 1);
+      player.devCardsPlayed.year_of_plenty++;
       room.devPlayedThisTurn = true;
       player.resources[res1]++;
       player.resources[res2]++;
-      log(room, `🎁 ${player.name} が「発見」を使用し、${res1} と ${res2} を1枚ずつ獲得しました！`);
+      log(room, `🎁 ${player.name} が「発見」を使用し、${RESOURCE_LABELS[res1]} と ${RESOURCE_LABELS[res2]} を1枚ずつ獲得しました！`, "dev");
       broadcast(room);
       return;
     }
@@ -1142,6 +1243,7 @@ io.on("connection", socket => {
     if (card.type === "monopoly") {
       if (!RESOURCES.includes(resource)) return;
       player.devCards.splice(idx, 1);
+      player.devCardsPlayed.monopoly++;
       room.devPlayedThisTurn = true;
 
       let totalStolen = 0;
@@ -1154,7 +1256,7 @@ io.on("connection", socket => {
         }
       }
       player.resources[resource] += totalStolen;
-      log(room, `💰 ${player.name} が「独占」を発動！全員から ${resource} を合計 ${totalStolen}枚 奪いました！`);
+      log(room, `💰 ${player.name} が「独占」を発動！全員から ${RESOURCE_LABELS[resource]} を合計 ${totalStolen}枚 奪いました！`, "dev");
       broadcast(room);
     }
   });
@@ -1188,7 +1290,7 @@ io.on("connection", socket => {
     }
 
     delete room.discardPending[socket.id];
-    log(room, `🗑️ ${player.name} が資源を ${required}枚 捨てました`);
+    log(room, `🗑️ ${player.name} が資源を ${required}枚 捨てました`, "robber");
 
     if (Object.keys(room.discardPending).length === 0) {
       room.phase = "robber";
@@ -1197,7 +1299,7 @@ io.on("connection", socket => {
         finishCPUTurnAfterSeven(room, mover);
         return;
       } else {
-        log(room, `♟️ ${mover.name} は移動先のタイルをクリックして盗賊を動かしてください`);
+        log(room, `♟️ ${mover.name} は移動先のタイルをクリックして盗賊を動かしてください`, "robber");
       }
     }
 
@@ -1226,7 +1328,7 @@ io.on("connection", socket => {
       room.settlements[vId] = player.id;
       room.setupSubStep = "road";
       room.lastSetupVertex = vId;
-      log(room, `🏠 ${player.name} が初期開拓地を建てました（続けて隣の辺に道を置いてください）`);
+      log(room, `🏠 ${player.name} が初期開拓地を建てました（続けて隣の辺に道を置いてください）`, "build");
 
       if (room.setupStep >= room.players.length) {
         grantInitialResources(room, player, vId);
@@ -1257,7 +1359,7 @@ io.on("connection", socket => {
 
         r.wheat -= 2; r.ore -= 3;
         room.cities[vId] = true;
-        log(room, `🏰 ${player.name} が開拓地を都市へアップグレードしました！`);
+        log(room, `🏰 ${player.name} が開拓地を都市へアップグレードしました！`, "build");
 
         checkVictory(room);
         broadcast(room);
@@ -1277,7 +1379,7 @@ io.on("connection", socket => {
 
       r.wood--; r.brick--; r.wheat--; r.sheep--;
       room.settlements[vId] = player.id;
-      log(room, `🏠 ${player.name} が新しい開拓地を建設しました！`);
+      log(room, `🏠 ${player.name} が新しい開拓地を建設しました！`, "build");
 
       updateLongestRoad(room);
       checkVictory(room);
@@ -1307,7 +1409,7 @@ io.on("connection", socket => {
       }
 
       room.roads[eId] = player.id;
-      log(room, `🛣️ ${player.name} が初期街道を配置しました`);
+      log(room, `🛣️ ${player.name} が初期街道を配置しました`, "build");
       advanceSetupTurn(room);
       broadcast(room);
       return;
@@ -1327,7 +1429,7 @@ io.on("connection", socket => {
 
       room.roads[eId] = player.id;
       room.freeRoadsLeft--;
-      log(room, `🛣️ ${player.name} が街道建設カードで道を配置しました（残り${room.freeRoadsLeft}本）`);
+      log(room, `🛣️ ${player.name} が街道建設カードで道を配置しました（残り${room.freeRoadsLeft}本）`, "build");
       updateLongestRoad(room);
       checkVictory(room);
 
@@ -1359,7 +1461,7 @@ io.on("connection", socket => {
 
       r.wood--; r.brick--;
       room.roads[eId] = player.id;
-      log(room, `🛣️ ${player.name} が街道を建設しました！`);
+      log(room, `🛣️ ${player.name} が街道を建設しました！`, "build");
 
       updateLongestRoad(room);
       checkVictory(room);
@@ -1419,16 +1521,17 @@ io.on("connection", socket => {
 
     const rate = getTradeRate(room, player.id, give);
     if (player.resources[give] < rate) {
-      return socket.emit("errorMessage", `${give} が ${rate}枚 必要です（現在 ${player.resources[give]}枚）`);
+      return socket.emit("errorMessage", `${RESOURCE_LABELS[give]} が ${rate}枚 必要です（現在 ${player.resources[give]}枚）`);
     }
 
     player.resources[give] -= rate;
     player.resources[get] += 1;
-    log(room, `🚢 ${player.name} が貿易（${rate}:1）で ${give} ${rate}枚 → ${get} 1枚 と交換しました！`);
+    log(room, `🚢 ${player.name} が銀行・港貿易（${rate}:1）で ${RESOURCE_LABELS[give]}×${rate} ▶ ${RESOURCE_LABELS[get]}×1 と交換しました！`, "trade");
     broadcast(room);
   });
 
-  socket.on("proposeTrade", ({ toId, giveRes, giveNum, getRes, getNum }) => {
+  // 自由な資源交換（0枚・複数種対応）
+  socket.on("proposeTrade", ({ toId, giveBundle, getBundle }) => {
     const room = getRoom(socket);
     if (!room || !room.started || room.phase !== "main") return;
 
@@ -1440,29 +1543,45 @@ io.on("connection", socket => {
     const target = room.players.find(p => p.id === toId);
     if (!target || target.id === player.id) return;
 
-    const gNum = Math.max(1, Math.floor(Number(giveNum) || 1));
-    const rNum = Math.max(1, Math.floor(Number(getNum) || 1));
+    const cleanGive = {};
+    const cleanGet = {};
+    let totalGive = 0;
+    let totalGet = 0;
 
-    if (!RESOURCES.includes(giveRes) || !RESOURCES.includes(getRes) || giveRes === getRes) {
-      return socket.emit("errorMessage", "異なる種類の資源を選んでください");
+    for (const r of RESOURCES) {
+      const g = Math.max(0, Math.floor(Number(giveBundle?.[r]) || 0));
+      const t = Math.max(0, Math.floor(Number(getBundle?.[r]) || 0));
+      if (g > player.resources[r]) {
+        return socket.emit("errorMessage", `渡す資源（${RESOURCE_LABELS[r]}）の所持数が足りません`);
+      }
+      cleanGive[r] = g;
+      cleanGet[r] = t;
+      totalGive += g;
+      totalGet += t;
     }
 
-    if (player.resources[giveRes] < gNum) {
-      return socket.emit("errorMessage", `渡す資源（${giveRes}）が足りません`);
+    if (totalGive === 0 && totalGet === 0) {
+      return socket.emit("errorMessage", "渡す資源または欲しい資源を1枚以上指定してください");
     }
+
+    const giveText = formatResBundle(cleanGive);
+    const getText = formatResBundle(cleanGet);
 
     if (target.isCPU) {
-      if (target.resources[getRes] < rNum) {
-        return socket.emit("errorMessage", `${target.name} はその資源を持っていません`);
+      for (const r of RESOURCES) {
+        if (target.resources[r] < cleanGet[r]) {
+          return socket.emit("errorMessage", `${target.name} はその資源を持っていません`);
+        }
       }
-      if (target.resources[getRes] >= rNum + 1 && target.resources[giveRes] <= 1 && gNum >= rNum) {
-        player.resources[giveRes] -= gNum;
-        player.resources[getRes] += rNum;
-        target.resources[getRes] -= rNum;
-        target.resources[giveRes] += gNum;
-        log(room, `🤝 ${player.name} と ${target.name} の交換が成立しました！`);
+      // CPUは「もらう枚数 > 渡す枚数」なら承諾（0枚要求も承諾）
+      if (totalGive > totalGet || totalGet === 0) {
+        for (const r of RESOURCES) {
+          player.resources[r] = player.resources[r] - cleanGive[r] + cleanGet[r];
+          target.resources[r] = target.resources[r] - cleanGet[r] + cleanGive[r];
+        }
+        log(room, `🤝 交換成立：${player.name}［渡:${giveText}］⇄ ${target.name}［渡:${getText}］`, "trade");
       } else {
-        log(room, `❌ ${target.name} は交換を断りました`);
+        log(room, `❌ ${target.name} は交換提案を断りました`, "trade");
       }
       broadcast(room);
       return;
@@ -1471,12 +1590,10 @@ io.on("connection", socket => {
     room.tradeOffer = {
       fromId: player.id,
       toId: target.id,
-      giveRes,
-      giveNum: gNum,
-      getRes,
-      getNum: rNum
+      giveBundle: cleanGive,
+      getBundle: cleanGet
     };
-    log(room, `🤝 ${player.name} が ${target.name} に資源交換を提案しました`);
+    log(room, `🤝 ${player.name} が ${target.name} に交換を提案［渡:${giveText} ⇄ 求:${getText}］`, "trade");
     broadcast(room);
   });
 
@@ -1491,19 +1608,29 @@ io.on("connection", socket => {
     const toP = room.players.find(p => p.id === offer.toId);
 
     if (accept && socket.id === offer.toId && fromP && toP) {
-      if (fromP.resources[offer.giveRes] < offer.giveNum || toP.resources[offer.getRes] < offer.getNum) {
-        room.tradeOffer = null;
-        broadcast(room);
-        return socket.emit("errorMessage", "どちらかの資源が足りなくなったため交換できませんでした");
+      for (const r of RESOURCES) {
+        if (
+          fromP.resources[r] < (offer.giveBundle[r] || 0) ||
+          toP.resources[r] < (offer.getBundle[r] || 0)
+        ) {
+          room.tradeOffer = null;
+          broadcast(room);
+          return socket.emit("errorMessage", "どちらかの資源が足りなくなったため交換できませんでした");
+        }
       }
 
-      fromP.resources[offer.giveRes] -= offer.giveNum;
-      fromP.resources[offer.getRes] += offer.getNum;
-      toP.resources[offer.getRes] -= offer.getNum;
-      toP.resources[offer.giveRes] += offer.giveNum;
-      log(room, `🤝 ${fromP.name} と ${toP.name} の資源交換が成立しました！`);
+      for (const r of RESOURCES) {
+        const g = offer.giveBundle[r] || 0;
+        const t = offer.getBundle[r] || 0;
+        fromP.resources[r] = fromP.resources[r] - g + t;
+        toP.resources[r] = toP.resources[r] - t + g;
+      }
+
+      const giveText = formatResBundle(offer.giveBundle);
+      const getText = formatResBundle(offer.getBundle);
+      log(room, `🤝 交換成立：${fromP.name}［渡:${giveText}］⇄ ${toP.name}［渡:${getText}］`, "trade");
     } else {
-      log(room, `❌ 資源交換はキャンセル・拒否されました`);
+      log(room, `❌ 資源交換はキャンセル・拒否されました`, "trade");
     }
 
     room.tradeOffer = null;
@@ -1521,12 +1648,12 @@ io.on("connection", socket => {
     const result = rollDice();
     room.lastRoll = result;
     recordRoll(room, result);
-    log(room, player.name + " がサイコロを振りました：" + result);
+    log(room, `🎲 ${player.name} がサイコロを振りました：【${result}】`, "dice");
 
     if (result === 7) {
       const readyToMove = handleSevenRolled(room, player);
       if (readyToMove) {
-        log(room, `♟️ 7が出ました！${player.name} は移動先のタイルをクリックして盗賊を動かしてください`);
+        log(room, `♟️ 7が出ました！${player.name} は移動先のタイルをクリックして盗賊を動かしてください`, "robber");
       }
     } else {
       produceResources(room, result);
@@ -1546,7 +1673,6 @@ io.on("connection", socket => {
   });
 
   socket.on("disconnect", () => {
-    console.log("切断:", socket.id);
     leaveRoom(socket);
   });
 });
@@ -1558,5 +1684,4 @@ app.get("/health", (req, res) => {
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, "0.0.0.0", () => {
   console.log(`🏝️ ONLINE CATAN 起動！ポート: ${PORT}`);
-  console.log(`http://localhost:${PORT}`);
 });
